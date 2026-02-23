@@ -45,6 +45,15 @@
             40%, 60% { transform: translate3d(6px, 0, 0); }
         }
 
+        /* Hasar Parlaması */
+        .damage-flash {
+            animation: damage-flash 0.3s 3;
+        }
+        @keyframes damage-flash {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(2) sepia(1) hue-rotate(-50deg) saturate(3); }
+        }
+
         /* Gece Gündüz Döngüsü Renkleri */
         #game-canvas.day {
             background: linear-gradient(180deg, #7dd3fc 0%, #e0f2fe 100%);
@@ -285,6 +294,34 @@
         .day #ui { color: #0f172a; }
         .night #ui { color: #f8fafc; }
 
+        /* Can Sistemi ve Kalp İtemi */
+        #health-container {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+        .heart-icon {
+            width: 24px;
+            height: 24px;
+            fill: #ef4444;
+            filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.4));
+            transition: opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease;
+        }
+        .heart-empty {
+            opacity: 0.2;
+            transform: scale(0.8);
+            filter: grayscale(1);
+        }
+        .heart-item {
+            position: absolute;
+            z-index: 12;
+            animation: float-heart 2s infinite ease-in-out;
+        }
+        @keyframes float-heart {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(-10px) scale(1.1); }
+        }
+
         /* Menü Ekranları */
         .screen-overlay {
             position: absolute;
@@ -386,6 +423,11 @@
 
         <!-- Arayüz -->
         <div id="ui" class="hidden">
+            <div id="health-container">
+                <svg class="heart-icon" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                <svg class="heart-icon" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                <svg class="heart-icon" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            </div>
             <div class="text-2xl font-light">Skor: <span id="score-val" class="font-bold">0</span></div>
             <div class="text-sm opacity-70">En Yüksek: <span id="high-score">0</span></div>
             <div class="text-xs mt-1 opacity-50 uppercase tracking-widest" id="time-indicator">Gündüz</div>
@@ -534,12 +576,14 @@
     let isPlaying = false;
     let score = 0;
     let highScore = 0;
+    let health = 3;
+    let invulnerable = 0;
     let playerY = 0;
     let velocityY = 0;
     const gravity = 0.85;
     const jumpStrength = -16;
     let obstacles = [];
-    let gameSpeed = 5;
+    let gameSpeed = 5; 
     let frame = 0;
     let cycleLength = 600; 
     let clouds = [];
@@ -547,11 +591,12 @@
     let meteors = []; 
     let bullets = [];
     let zombies = [];
+    let items = [];
     
     // Güvenlik ve Kontrol Değişkenleri
     let isSwinging = false; 
     let lastShootFrame = 0;
-    const SHOOT_COOLDOWN = 15; // Mermi spamlama kilidi (frame cinsinden)
+    const SHOOT_COOLDOWN = 15; 
 
     // Ses Değişkenleri (Web Audio API)
     let audioCtx = null;
@@ -699,6 +744,23 @@
             gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
             osc.start(now);
             osc.stop(now + 0.15);
+        } else if (type === 'heal') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, now);
+            osc.frequency.setValueAtTime(800, now + 0.1);
+            osc.frequency.setValueAtTime(1200, now + 0.2);
+            gain.gain.setValueAtTime(0.3, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        } else if (type === 'hurt') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(150, now);
+            osc.frequency.exponentialRampToValueAtTime(40, now + 0.2);
+            gain.gain.setValueAtTime(0.5, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            osc.start(now);
+            osc.stop(now + 0.2);
         }
     }
 
@@ -762,6 +824,67 @@
     }
     window.addEventListener('resize', resize);
     resize();
+
+    // -- CAN SİSTEMİ EKLENTİSİ --
+    let healthIcons = [];
+
+    function updateHealthUI() {
+        if(healthIcons.length === 0) {
+            healthIcons = document.querySelectorAll('.heart-icon');
+        }
+        healthIcons.forEach((icon, idx) => {
+            if(idx < health) icon.classList.remove('heart-empty');
+            else icon.classList.add('heart-empty');
+        });
+    }
+
+    function takeDamage() {
+        health--;
+        invulnerable = 60; // 1 saniyelik kuantum yansıması (dokunulmazlık)
+        updateHealthUI();
+        
+        playSound('hurt');
+        canvas.classList.add('shake-impact');
+        player.classList.add('damage-flash');
+        
+        setTimeout(() => {
+            canvas.classList.remove('shake-impact');
+        }, 400);
+        
+        setTimeout(() => {
+            player.classList.remove('damage-flash');
+        }, 1000);
+
+        if (health <= 0) {
+            gameOver();
+        }
+    }
+
+    function createHeart() {
+        const hElement = document.createElement('div');
+        hElement.className = 'heart-item';
+        hElement.style.width = '30px';
+        hElement.style.height = '30px';
+        
+        // Havada süzülen organik konumlandırma
+        const startY = 100 + Math.random() * 150;
+        hElement.style.bottom = startY + 'px'; 
+        
+        const startX = parseInt(canvas.style.width) + 50;
+        hElement.style.left = startX + 'px';
+
+        hElement.innerHTML = `<svg viewBox="0 0 24 24" fill="#ef4444" stroke="#b91c1c" stroke-width="1.5"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+
+        canvas.appendChild(hElement);
+        
+        items.push({
+            element: hElement,
+            x: startX,
+            y: startY,
+            width: 30,
+            height: 30
+        });
+    }
 
     function jump() {
         if (!isPlaying) {
@@ -889,11 +1012,15 @@
         // Tüm state'leri sıfırla (Kuantum sızıntısını önler)
         isSwinging = false;
         player.classList.remove('swinging');
+        player.classList.remove('damage-flash');
         canvas.classList.remove('shake-impact');
         
         score = 0;
+        health = 3;
+        invulnerable = 0;
         playerY = 0;
         velocityY = 0;
+        updateHealthUI();
         
         obstacles.forEach(obs => obs.element.remove());
         obstacles = [];
@@ -903,9 +1030,11 @@
         bullets = [];
         zombies.forEach(z => z.element.remove());
         zombies = [];
+        items.forEach(it => it.element.remove());
+        items = [];
         
         isPlaying = true;
-        gameSpeed = 6;
+        gameSpeed = 5; // Daha dengeli bir hızla başlayıp, zamanla agresifleşecek
         frame = 0;
         lastShootFrame = 0;
         
@@ -917,7 +1046,7 @@
         timeIndicator.innerText = "Gündüz";
 
         scoreVal.innerText = '0';
-        showScreen('game'); // Menüleri gizle, oyun arayüzünü göster
+        showScreen('game'); 
         update();
     }
 
@@ -1052,7 +1181,6 @@
         isPlaying = false;
         playSound('crash');
         
-        // Fiziksel sarsıntı efekti eklendi
         canvas.classList.add('shake-impact');
 
         if (score > highScore) {
@@ -1070,6 +1198,9 @@
         if (!isPlaying) return;
 
         frame++;
+        
+        // Dokunulmazlık sayacını düşür
+        if (invulnerable > 0) invulnerable--;
         
         velocityY += gravity;
         playerY -= velocityY;
@@ -1104,6 +1235,11 @@
             }
         }
 
+        // Şifa Ritüeli (Kalp İtemi Çıkma İhtimali)
+        if (frame % 800 === 0 && Math.random() < 0.6) {
+            createHeart();
+        }
+
         for (let i = bullets.length - 1; i >= 0; i--) {
             const b = bullets[i];
             b.x += 12; 
@@ -1130,7 +1266,7 @@
                 pRect.top + tolerance < zRect.bottom &&
                 pRect.bottom - tolerance > zRect.top
             ) {
-                gameOver();
+                if (invulnerable <= 0) takeDamage();
             }
 
             let zombieHit = false;
@@ -1153,7 +1289,7 @@
                 z.hp--;
                 if (z.hp <= 0) {
                     playSound('zombie-death');
-                    score += 50; 
+                    score += 100; // Artırılmış Av Ödülü
                     
                     z.element.style.transition = 'transform 0.2s, opacity 0.2s';
                     z.element.style.transform = 'scale(1.2) rotate(45deg)';
@@ -1213,7 +1349,7 @@
                         m.speedY = -12 - Math.random() * 5; 
                         m.speedX = -25; 
                         playSound('deflect');
-                        score += 150; 
+                        score += 500; // Dev Savuşturma Bonusu
                         continue;
                     }
                 }
@@ -1226,7 +1362,7 @@
                     pRect.top + tolerance < mRect.bottom &&
                     pRect.bottom - tolerance > mRect.top
                 ) {
-                    gameOver();
+                    if (invulnerable <= 0) takeDamage();
                 }
 
                 if (m.y <= 24) {
@@ -1279,7 +1415,7 @@
                 pRect.top + tolerance < oRect.bottom &&
                 pRect.bottom - tolerance > oRect.top
             ) {
-                gameOver();
+                if (invulnerable <= 0) takeDamage();
             }
 
             if (obs.x < pRect.left && !obs.passed) {
@@ -1294,12 +1430,48 @@
             }
         }
 
+        // Kalp İtemleri (Kaynak Yönetimi) Güncellemesi
+        for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            it.x -= gameSpeed;
+            it.element.style.left = it.x + 'px';
+
+            const pRect = player.getBoundingClientRect();
+            const iRect = it.element.getBoundingClientRect();
+            const tolerance = 5;
+
+            // İtem Toplama Çarpışma Kontrolü
+            if (
+                pRect.left + tolerance < iRect.right &&
+                pRect.right - tolerance > iRect.left &&
+                pRect.top + tolerance < iRect.bottom &&
+                pRect.bottom - tolerance > iRect.top
+            ) {
+                if (health < 3) {
+                    health++;
+                    updateHealthUI();
+                    playSound('heal');
+                } else {
+                    score += 50; // Zaten tam canın varsa bonus puan
+                    playSound('score');
+                }
+                it.element.remove();
+                items.splice(i, 1);
+                continue;
+            }
+
+            if (it.x < -100) {
+                it.element.remove();
+                items.splice(i, 1);
+            }
+        }
+
         score += 0.1;
         scoreVal.innerText = Math.floor(score);
         
-        // Hız ivmesi düşürüldü. (0.002'den 0.0006'ya). Oyun daha organik bir şekilde zorlaşacak.
-        if (gameSpeed < 12) {
-            gameSpeed += 0.0006;
+        // Hız ivmesi belirginleştirildi. Oyun daha organik ve sert bir şekilde zorlaşacak.
+        if (gameSpeed < 15) {
+            gameSpeed += 0.0015;
         }
 
         handleBGM(); 
