@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Perfect Run</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;700;800&display=swap');
+        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #050505;
+            font-family: 'Space Grotesk', sans-serif;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        #game-canvas {
+            position: relative;
+            overflow: hidden;
+            transition: background 1.5s ease, box-shadow 1.5s ease;
+            transform: translate3d(0,0,0);
+        }
+
+        /* Çarpışma Sarsıntısı */
+        .shake-impact {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+            40%, 60% { transform: translate3d(6px, 0, 0); }
+        }
+
+        /* Atmosfer Döngüsü */
+        #game-canvas.day {
+            background: linear-gradient(180deg, #7dd3fc 0%, #e0f2fe 100%);
+            box-shadow: 0 0 50px rgba(14, 165, 233, 0.2);
+        }
+        
+        #game-canvas.night {
+            background: linear-gradient(180deg, #0f172a 0%, #020617 100%);
+            box-shadow: 0 0 50px rgba(79, 70, 229, 0.3);
+        }
+
+        .celestial-body {
+            position: absolute;
+            border-radius: 50%;
+            transition: top 1.5s ease, opacity 1.5s ease, transform 1.5s ease;
+        }
+        .sun { width: 80px; height: 80px; background: #fde047; box-shadow: 0 0 40px #fef08a; left: 20%; }
+        .moon { width: 60px; height: 60px; background: #e2e8f0; box-shadow: 0 0 30px #f8fafc; right: 20%; }
+
+        .day .sun { top: 40px; opacity: 1; transform: scale(1); }
+        .day .moon { top: 200px; opacity: 0; transform: scale(0.5); }
+        .night .sun { top: 200px; opacity: 0; transform: scale(0.5); }
+        .night .moon { top: 40px; opacity: 1; transform: scale(1); }
+
+        /* Zemin */
+        .ground {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 24px;
+            background-image: url("data:image/svg+xml,%3Csvg width='16' height='16' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='16' height='16' fill='%23d2b48c' /%3E%3Crect x='2' y='2' width='2' height='2' fill='%23a0522d' /%3E%3Crect x='10' y='4' width='2' height='2' fill='%23f5deb3' /%3E%3Crect x='4' y='10' width='2' height='2' fill='%238b4513' /%3E%3Crect x='12' y='12' width='2' height='2' fill='%23cd853f' /%3E%3Crect x='8' y='8' width='2' height='2' fill='%23f5deb3' /%3E%3C/svg%3E");
+            background-repeat: repeat-x;
+            background-size: 32px 32px; 
+            image-rendering: pixelated;
+            z-index: 5;
+            transition: filter 1.5s ease;
+            border-top: 4px solid #8b4513;
+        }
+        .day .ground { filter: brightness(1) sepia(0.1); }
+        .night .ground { filter: brightness(0.3) sepia(0.4) hue-rotate(180deg) saturate(1.2); }
+
+        /* Karakter */
+        #player {
+            position: absolute;
+            left: 150px;
+            bottom: 24px;
+            width: 50px;
+            height: 65px;
+            z-index: 10;
+        }
+
+        .human-svg {
+            width: 100%;
+            height: 100%;
+            transition: filter 1.5s ease;
+            transform-origin: 50% 100%;
+            transform: rotate(12deg);
+        }
+
+        /* Animasyonlar */
+        .running .leg-l { animation: run-leg-l 0.5s infinite ease-in-out; }
+        .running .leg-r { animation: run-leg-r 0.5s infinite ease-in-out; }
+        .running .arm-l { animation: run-arm-l 0.5s infinite ease-in-out; }
+        .running .arm-r { animation: run-arm-r 0.5s infinite ease-in-out; }
+        .running .torso-group { animation: drunk-bounce 0.5s infinite alternate ease-in-out; }
+        .running .head-group { animation: head-bob 0.4s infinite alternate ease-in-out; }
+
+        .jumping .leg-l { transform: rotate(-20deg); }
+        .jumping .leg-r { transform: rotate(30deg); }
+        .jumping .arm-l { transform: rotate(60deg); }
+        .jumping .arm-r { transform: rotate(-40deg); }
+        .jumping .torso-group { transform: rotate(-10deg); }
+
+        @keyframes drunk-bounce {
+            0% { transform: translateY(0px) rotate(-6deg); }
+            100% { transform: translateY(8px) rotate(6deg); }
+        }
+        @keyframes head-bob {
+            0% { transform: rotate(-12deg); }
+            100% { transform: rotate(18deg); }
+        }
+        @keyframes run-leg-l { 0%, 100% { transform: rotate(-55deg); } 50% { transform: rotate(45deg); } }
+        @keyframes run-leg-r { 0%, 100% { transform: rotate(45deg); } 50% { transform: rotate(-55deg); } }
+        @keyframes run-arm-l { 0%, 100% { transform: rotate(50deg); } 50% { transform: rotate(-50deg); } }
+        @keyframes run-arm-r { 0%, 100% { transform: rotate(-50deg); } 50% { transform: rotate(50deg); } }
+
+        /* Mermiler & Savurma */
+        .bullet {
+            position: absolute;
+            width: 14px;
+            height: 4px;
+            background: #fbbf24;
+            box-shadow: 0 0 8px #f59e0b;
+            border-radius: 2px;
+            z-index: 11;
+        }
+
+        .swinging .racket-group {
+            opacity: 1;
+            animation: swing-racket 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        .racket-group { opacity: 0; transform-origin: 50px 50px; }
+        @keyframes swing-racket {
+            0% { transform: rotate(-60deg); }
+            50% { transform: rotate(130deg) scale(1.2); }
+            100% { transform: rotate(160deg); opacity: 0; }
+        }
+
+        /* Engeller */
+        .zombie { position: absolute; bottom: 24px; width: 50px; height: 65px; z-index: 9; }
+        .zombie-svg { width: 100%; height: 100%; transform-origin: 50% 100%; transform: rotate(-15deg); }
+        .zombie-run .z-leg-l { animation: run-leg-l 0.6s infinite linear; }
+        .zombie-run .z-leg-r { animation: run-leg-r 0.6s infinite linear; }
+        .zombie-run .z-arm-l { animation: zombie-arm 0.6s infinite linear; }
+        .zombie-run .z-arm-r { animation: zombie-arm 0.6s infinite alternate linear; }
+        @keyframes zombie-arm { 0% { transform: rotate(-10deg); } 100% { transform: rotate(10deg); } }
+
+        .obstacle { position: absolute; z-index: 8; }
+        .pixel-cloud { position: absolute; z-index: 2; transition: opacity 1.5s ease; }
+        .bg-meteor { position: absolute; width: 40px; height: 2px; background: linear-gradient(90deg, transparent, #fcd34d); animation: bg-shoot 0.8s linear forwards; z-index: 1; opacity: 0.4; }
+        @keyframes bg-shoot { 0% { transform: translate(0, 0) rotate(-40deg); opacity: 0.8; } 100% { transform: translate(-500px, 350px) rotate(-40deg); opacity: 0; } }
+
+        /* Arayüz */
+        .screen-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(5, 5, 5, 0.85);
+            backdrop-filter: blur(10px);
+            z-index: 60;
+            color: #fff;
+            padding-bottom: 8vh; /* Menü içeriği yukarı itildi */
+        }
+        .menu-title {
+            font-size: clamp(2.8rem, 8vw, 5.5rem);
+            font-weight: 800;
+            letter-spacing: 2px;
+            margin-bottom: 2rem;
+            text-shadow: 0 0 40px rgba(255,255,255,0.2);
+            text-align: center;
+        }
+        .menu-btn {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 14px 30px;
+            margin: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            width: 240px;
+            text-align: center;
+            font-weight: bold;
+        }
+        .menu-btn:hover { background: #fff; color: #050505; transform: scale(1.05); }
+        .hidden { display: none !important; }
+
+        /* Mobil Kontroller */
+        #mobile-controls {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100%;
+            padding: 0 20px;
+            display: none; 
+            justify-content: space-between;
+            z-index: 50;
+        }
+        .control-btn {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            backdrop-filter: blur(8px);
+            color: #fff;
+            padding: 15px 25px;
+            border-radius: 12px;
+            font-weight: bold;
+        }
+        @media (pointer: coarse) { #mobile-controls { display: flex; } #desktop-info { display: none; } }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="game-canvas" class="day" style="width: 800px; height: 400px;">
+        <div class="celestial-body sun"></div>
+        <div class="celestial-body moon"></div>
+        <div class="ground"></div>
+
+        <div id="ui" class="hidden" style="position: absolute; top: 20px; left: 20px; z-index: 20;">
+            <div class="text-2xl font-light">Skor: <span id="score-val" class="font-bold">0</span></div>
+            <div class="text-sm opacity-70">En Yüksek: <span id="high-score">0</span></div>
+            <div class="text-xs mt-1 opacity-50 uppercase tracking-widest" id="time-indicator">Gündüz</div>
+            <div id="desktop-info" class="text-xs mt-2 opacity-60">Sol Tık: Zıpla | Sağ Tık/F: Ateş | E: Savuştur</div>
+        </div>
+
+        <!-- Menü Ekranları -->
+        <div id="start-screen" class="screen-overlay">
+            <h1 class="menu-title">PERFECT RUN</h1>
+            <div class="menu-btn" id="btn-start">OYNA</div>
+            <div class="menu-btn" id="btn-howto">NASIL OYNANIR</div>
+            <div class="menu-btn" id="btn-settings">AYARLAR</div>
+        </div>
+
+        <div id="game-over-screen" class="screen-overlay hidden">
+            <h1 class="text-5xl font-bold mb-4 tracking-tighter">ÇARPIŞMA</h1>
+            <p class="text-xl opacity-80 mb-8">Ulaşılan Evre: <span id="final-score">0</span></p>
+            <div class="menu-btn" id="btn-restart">TEKRAR OYNA</div>
+            <div class="menu-btn" id="btn-main-menu">ANA MENÜ</div>
+        </div>
+
+        <div id="how-to-screen" class="screen-overlay hidden">
+            <h2 class="text-3xl font-bold mb-6">PROTOKOL</h2>
+            <div class="text-left space-y-4 mb-8 bg-white/10 p-6 rounded-xl border border-white/20">
+                <p><strong class="text-blue-300">Zıplama:</strong> Boşluk / Ekranın Solu</p>
+                <p><strong class="text-red-300">Ateş:</strong> F Tuşu / Ekranın Sağı</p>
+                <p><strong class="text-yellow-300">Savuştur:</strong> E Tuşu / İki Parmak <br><span class="text-xs">Meteorları geri fırlatır.</span></p>
+            </div>
+            <div class="menu-btn" id="btn-close-howto">GERİ</div>
+        </div>
+
+        <div id="settings-screen" class="screen-overlay hidden">
+            <h2 class="text-3xl font-bold mb-6">AYARLAR</h2>
+            <div class="menu-btn" id="btn-toggle-sound">SES: KAPALI</div>
+            <div class="menu-btn" id="btn-close-settings">GERİ</div>
+        </div>
+
+        <div id="mobile-controls">
+            <div class="control-btn" id="m-jump">ZIPLA</div>
+            <div class="flex gap-4">
+                <div class="control-btn" id="m-parry">SAVUŞTUR</div>
+                <div class="control-btn" id="m-shoot">ATEŞ</div>
+            </div>
+        </div>
+
+        <!-- Karakter -->
+        <div id="player" class="running">
+            <svg viewBox="0 0 100 100" class="human-svg">
+                <g class="torso-group">
+                    <g class="arm arm-l" style="transform-origin: 28px 38px;">
+                        <rect x="23" y="38" width="10" height="18" fill="#7a2e35"/>
+                        <rect x="23" y="56" width="10" height="8" fill="#d2a679"/>
+                    </g>
+                    <g class="leg leg-l" style="transform-origin: 42px 66px;">
+                        <rect x="36" y="66" width="12" height="18" fill="#6a7353"/>
+                        <rect x="36" y="84" width="14" height="12" fill="#4a0c0c"/>
+                    </g>
+                    <g class="body-core">
+                        <rect x="33" y="36" width="30" height="30" fill="#a4444c"/>
+                        <rect x="33" y="36" width="10" height="30" fill="#7a2e35"/>
+                        <g class="head-group" style="transform-origin: 50px 36px;">
+                            <rect x="31" y="14" width="8" height="14" fill="#4a3b22"/>
+                            <rect x="39" y="14" width="22" height="22" fill="#e5c19d"/>
+                            <rect x="39" y="14" width="8" height="22" fill="#d2a679"/>
+                            <rect x="35" y="6" width="26" height="8" fill="#4a3b22"/>
+                            <rect x="53" y="2" width="12" height="8" fill="#4a3b22"/>
+                        </g>
+                    </g>
+                    <g class="leg leg-r" style="transform-origin: 56px 66px;">
+                        <rect x="50" y="66" width="12" height="18" fill="#8d9472"/>
+                        <rect x="50" y="84" width="14" height="12" fill="#751414"/>
+                    </g>
+                    <g class="arm arm-r" style="transform-origin: 68px 38px;">
+                        <rect x="63" y="38" width="10" height="18" fill="#a4444c"/>
+                        <rect x="63" y="56" width="10" height="8" fill="#e5c19d"/>
+                        <rect x="73" y="58" width="14" height="4" fill="#334155"/>
+                        <rect x="73" y="62" width="4" height="6" fill="#1e293b"/>
+                    </g>
+                    <g class="racket-group">
+                        <rect x="48" y="20" width="4" height="36" fill="#ca8a04"/> 
+                        <ellipse cx="50" cy="15" rx="14" ry="20" fill="none" stroke="#ef4444" stroke-width="4"/> 
+                    </g>
+                </g>
+            </svg>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('game-canvas');
+    const player = document.getElementById('player');
+    const scoreVal = document.getElementById('score-val');
+    const highScoreVal = document.getElementById('high-score');
+    const timeIndicator = document.getElementById('time-indicator');
+    const ground = document.querySelector('.ground');
+    
+    // UI Refs
+    const screens = {
+        start: document.getElementById('start-screen'),
+        gameover: document.getElementById('game-over-screen'),
+        howto: document.getElementById('how-to-screen'),
+        settings: document.getElementById('settings-screen'),
+        ui: document.getElementById('ui'),
+        mobile: document.getElementById('mobile-controls')
+    };
+
+    let isPlaying = false, score = 0, highScore = 0, playerY = 0, velocityY = 0;
+    let obstacles = [], meteors = [], bullets = [], zombies = [], clouds = [];
+    let gameSpeed = 5, frame = 0, groundPos = 0, isSwinging = false, lastShootFrame = 0;
+    const gravity = 0.85, jumpStrength = -16, cycleLength = 600, cooldown = 15;
+
+    // Audio
+    let audioCtx = null, isAudioEnabled = false, lastNoteTime = 0, noteIndex = 0;
+    const dayMelody = [261.63, 329.63, 392.00, 523.25], nightMelody = [130.81, 155.56, 196.00, 233.08];
+
+    function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); }
+
+    function playSfx(type) {
+        if (!isAudioEnabled || !audioCtx) return;
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        const t = audioCtx.currentTime;
+        if (type==='jump') { osc.frequency.setValueAtTime(300, t); osc.frequency.exponentialRampToValueAtTime(600, t+0.1); gain.gain.setValueAtTime(0.2, t); }
+        else if (type==='crash') { osc.type='sawtooth'; osc.frequency.setValueAtTime(100, t); gain.gain.setValueAtTime(0.3, t); }
+        else if (type==='shoot') { osc.type='sawtooth'; osc.frequency.setValueAtTime(600, t); osc.frequency.exponentialRampToValueAtTime(300, t+0.1); gain.gain.setValueAtTime(0.1, t); }
+        else if (type==='deflect') { osc.type='square'; osc.frequency.setValueAtTime(900, t); gain.gain.setValueAtTime(0.3, t); }
+        gain.gain.exponentialRampToValueAtTime(0.01, t+0.2); osc.start(t); osc.stop(t+0.2);
+    }
+
+    function showScreen(key) {
+        Object.values(screens).forEach(s => s.classList.add('hidden'));
+        screens[key].classList.remove('hidden');
+        if(key === 'game') {
+            screens.ui.classList.remove('hidden');
+            if(window.matchMedia("(pointer: coarse)").matches) screens.mobile.classList.remove('hidden');
+        }
+    }
+
+    function jump() { if(!isPlaying) return; if(playerY === 0) { initAudio(); playSfx('jump'); velocityY = jumpStrength; player.classList.replace('running','jumping'); } }
+    function shoot() { if(!isPlaying || frame - lastShootFrame < cooldown) return; lastShootFrame = frame; playSfx('shoot');
+        const r = player.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+        const b = document.createElement('div'); b.className='bullet'; b.style.left = (r.right-c.left)+'px'; b.style.top = (400-(playerY+60))+'px';
+        canvas.appendChild(b); bullets.push({el: b, x: r.right-c.left});
+    }
+    function parry() { if(!isPlaying || isSwinging) return; isSwinging = true; playSfx('swing'); player.classList.add('swinging'); setTimeout(()=>{isSwinging=false; player.classList.remove('swinging');},300); }
+
+    function startGame() {
+        initAudio(); score = 0; playerY = 0; velocityY = 0; frame = 0; gameSpeed = 6;
+        [obstacles, meteors, bullets, zombies].forEach(arr => { arr.forEach(i => i.el?.remove() || i.element?.remove()); });
+        obstacles = []; meteors = []; bullets = []; zombies = [];
+        isPlaying = true; canvas.classList.remove('shake-impact', 'night'); canvas.classList.add('day');
+        player.classList.add('running'); player.classList.remove('jumping');
+        showScreen('game'); update();
+    }
+
+    function createMeteor() {
+        const el = document.createElement('div'); el.className='meteor'; el.style.width='60px'; el.style.height='60px'; el.style.bottom='380px';
+        const startX = parseInt(canvas.style.width) + 50 + Math.random()*200; el.style.left = startX+'px';
+        el.innerHTML = `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" fill="#ef4444" opacity="0.6"/><circle cx="30" cy="30" r="16" fill="#b91c1c"/><path d="M30 14 Q45 10 55 20" stroke="#fcd34d" stroke-width="3" fill="none"/></svg>`;
+        canvas.appendChild(el); meteors.push({element:el, x:startX, y:380, sx:gameSpeed+2, sy:5, state:'falling'});
+    }
+
+    function createZombie() {
+        const el = document.createElement('div'); el.className='zombie zombie-run'; el.style.right='-60px';
+        el.innerHTML = `<svg viewBox="0 0 100 100" class="zombie-svg"><g class="z-torso-group"><rect x="35" y="36" width="20" height="30" fill="#475569"/><rect x="38" y="16" width="20" height="20" fill="#22c55e"/><g class="z-leg-l" style="transform-origin: 45px 66px;"><rect x="40" y="66" width="10" height="30" fill="#1e293b"/></g><g class="z-leg-r" style="transform-origin: 55px 66px;"><rect x="52" y="66" width="10" height="30" fill="#0f172a"/></g></g></svg>`;
+        canvas.appendChild(el); zombies.push({el:el, x:parseInt(canvas.style.width)+50});
+    }
+
+    function gameOver() { isPlaying = false; playSfx('crash'); canvas.classList.add('shake-impact'); if(score>highScore) highScore=Math.floor(score); document.getElementById('final-score').innerText=Math.floor(score); showScreen('gameover'); }
+
+    function update() {
+        if(!isPlaying) return; frame++;
+        velocityY += gravity; playerY = Math.max(0, playerY - velocityY);
+        if(playerY === 0 && player.classList.contains('jumping')) player.classList.replace('jumping','running');
+        player.style.bottom = (playerY + 24)+'px';
+        groundPos -= gameSpeed; ground.style.backgroundPositionX = groundPos+'px';
+
+        if(frame % Math.max(50, Math.floor(120 - gameSpeed*5)) === 0) {
+            const r = Math.random();
+            if(score > 150 && r < 0.2) createMeteor(); else if(r < 0.6) createZombie(); else {
+                const el = document.createElement('div'); el.className='obstacle'; el.style.bottom='24px'; el.style.right='-50px'; el.style.width='40px'; el.style.height='50px';
+                el.innerHTML = `<svg viewBox="0 0 30 40"><rect x="12" y="10" width="6" height="30" fill="#22c55e"/><rect x="12" y="5" width="6" height="5" fill="#ef4444"/></svg>`;
+                canvas.appendChild(el); obstacles.push({el:el, x:parseInt(canvas.style.width)});
+            }
+        }
+
+        bullets.forEach((b,i) => { b.x += 12; b.el.style.left = b.x+'px'; if(b.x > 1000) { b.el.remove(); bullets.splice(i,1); } });
+        
+        zombies.forEach((z,i) => { z.x -= (gameSpeed+1.5); z.el.style.left = z.x+'px'; 
+            const zR = z.el.getBoundingClientRect(), pR = player.getBoundingClientRect();
+            if(pR.left<zR.right && pR.right>zR.left && pR.top<zR.bottom && pR.bottom>zR.top) gameOver();
+            bullets.forEach((b,bi) => { const bR = b.el.getBoundingClientRect(); if(bR.left<zR.right && bR.right>zR.left && bR.top<zR.bottom) { z.el.remove(); zombies.splice(i,1); b.el.remove(); bullets.splice(bi,1); score+=50; } });
+        });
+
+        meteors.forEach((m,i) => {
+            if(m.state==='falling') { m.x-=m.sx; m.y-=m.sy; m.element.style.left=m.x+'px'; m.element.style.bottom=m.y+'px';
+                if(isSwinging) { const pR=player.getBoundingClientRect(), mR=m.element.getBoundingClientRect(); if(Math.abs(pR.left-mR.left)<80 && Math.abs(pR.top-mR.top)<80) { m.state='deflected'; m.sx=-20; m.sy=-10; playSfx('deflect'); score+=100; } }
+                if(m.y<=24) { m.state='crashed'; m.element.style.bottom='24px'; playSfx('meteor-crash'); obstacles.push({el:m.element, x:m.x}); meteors.splice(i,1); }
+            }
+        });
+
+        obstacles.forEach((o,i) => { o.x -= gameSpeed; o.el.style.left = o.x+'px'; const pR=player.getBoundingClientRect(), oR=o.el.getBoundingClientRect(); if(pR.left+10<oR.right && pR.right-10>oR.left && pR.top+10<oR.bottom) gameOver(); if(o.x < -100) { o.el.remove(); obstacles.splice(i,1); score+=25; } });
+
+        score += 0.1; scoreVal.innerText = Math.floor(score); gameSpeed += 0.0006;
+        const isDay = Math.floor(score/cycleLength)%2===0; canvas.className = isDay ? 'day' : 'night'; timeIndicator.innerText = isDay?'Gündüz':'Gece';
+        requestAnimationFrame(update);
+    }
+
+    // Event Listeners
+    document.getElementById('btn-start').onclick = startGame;
+    document.getElementById('btn-restart').onclick = startGame;
+    document.getElementById('btn-howto').onclick = () => showScreen('howto');
+    document.getElementById('btn-settings').onclick = () => showScreen('settings');
+    document.getElementById('btn-close-howto').onclick = () => showScreen('start');
+    document.getElementById('btn-close-settings').onclick = () => showScreen('start');
+    document.getElementById('btn-main-menu').onclick = () => location.reload();
+    document.getElementById('btn-toggle-sound').onclick = () => { isAudioEnabled = !isAudioEnabled; document.getElementById('btn-toggle-sound').innerText = isAudioEnabled ? 'SES: AÇIK':'SES: KAPALI'; initAudio(); };
+    
+    document.getElementById('m-jump').ontouchstart = e => { e.preventDefault(); jump(); };
+    document.getElementById(‘m-shoot’).ontouchstart = e => { e.preventDefault(); shoot(); };
+    document.getElementById(‘m-parry’).ontouchstart = e => { e.preventDefault(); parry(); };
+
+    window.onkeydown = e => { if(e.code===‘Space’) jump(); if(e.code===‘KeyF’) shoot(); if(e.code===‘KeyE’) parry(); };
+    
+    // Init
+    const width = Math.min(window.innerWidth - 40, 900);
+    canvas.style.width = width + ‘px’;
+    showScreen(‘start’);
+</script>
+</body>
+</html>
